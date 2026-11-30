@@ -1,64 +1,67 @@
-// Ember Clash — tuning and move data. One file holds every number the
-// fight runs on, so balancing is a config edit, never a code edit.
+// Stormbreak tuning. All the numbers the fight runs on sit in this
+// one file, so balancing never touches the fighting code itself.
 export const VIEW = { width: 1280, height: 720 };
-export const FLOOR_Y = 612;
-export const ARENA = { left: 80, right: 1200 };
-export const ROUND_TIME = 99; // seconds on the round timer
+export const FLOOR_Y = 636;
+export const ARENA = { left: 70, right: 1210 };
+export const ROUND_TIME = 99; // seconds on the round clock
 export const MAX_HP = 100;
-export const ROUNDS_TO_WIN = 2; // best of 3
+export const ROUNDS_TO_WIN = 2; // first to two round wins takes the match
 export const GRAVITY = 0.85;
-export const STEP = 1 / 60;
 
-// A move is: startup frames before the hitbox appears, active frames the
-// hitbox lives, recovery frames before the fighter can act again, the
-// reach of the hitbox from the fighter's front, its height, damage,
-// hitstun on the victim, hitstop (frozen frames on a clean hit) and
-// knockback. Reach and recovery differ per move on purpose: spacing and
-// punishing a whiffed heavy are the game.
+// One move is nine numbers, always in this order:
+//   [windup, active, recover, reach, height, damage, stun, freeze, push]
+// Windup is the frames before the hitbox appears, active the frames
+// it lives, recover the frames before the fighter can act again.
+// Reach is measured from the fighter's front, stun is the victim's
+// frozen frames, freeze is the hitstop both fighters feel, push is
+// the knockback. Reach and recover differ per move on purpose:
+// spacing and punishing a whiffed heavy are the whole game.
+const FIELDS = ['windup', 'active', 'recover', 'reach', 'height', 'dmg', 'stun', 'freeze', 'push'];
+function moveSet(table) {
+  const out = {};
+  for (const name of Object.keys(table)) {
+    const nums = table[name];
+    const m = {};
+    for (let i = 0; i < FIELDS.length; i += 1) m[FIELDS[i]] = nums[i];
+    out[name] = m;
+  }
+  return out;
+}
+
 export const CHARACTERS = {
-  kobar: {
-    id: 'kobar',
-    name: 'KOBAR',
-    title: 'Ember Fox',
-    color: '#ff7a1a',
-    dark: '#b34700',
-    accent: '#ffd23f',
-    skin: '#ff9e45',
-    walk: 3.7,
-    jumpV: -16,
-    // Fast, light, shorter reach: wins by getting in and out.
-    moves: {
-      jab:   { startup: 4,  active: 3, recovery: 6,  range: 82,  height: 34, dmg: 4,  hitstun: 11, hitstop: 3, knock: 2.2 },
-      kick:  { startup: 9,  active: 4, recovery: 12, range: 112, height: 40, dmg: 7,  hitstun: 14, hitstop: 5, knock: 3.5 },
-      heavy: { startup: 14, active: 5, recovery: 21, range: 96,  height: 92, dmg: 11, hitstun: 20, hitstop: 7, knock: 6.5 },
-      sweep: { startup: 11, active: 4, recovery: 18, range: 132, height: 26, dmg: 6,  hitstun: 18, hitstop: 5, knock: 4.0 },
-      airkick: { startup: 6, active: 99, recovery: 8, range: 96, height: 44, dmg: 8, hitstun: 15, hitstop: 5, knock: 4.0 },
-    },
+  kala: {
+    id: 'kala', name: 'KALA', title: 'Storm Heron',
+    color: '#e8f0ff', dark: '#5a76c2', accent: '#8fd0ff', skin: '#f4f7ff',
+    walk: 3.9, jumpV: -16.5,
+    // Tall, long reach, quick, light: wins by striking from range.
+    moves: moveSet({
+      jab: [5, 3, 7, 96, 40, 4, 12, 3, 2.0],
+      slash: [10, 4, 13, 148, 46, 8, 15, 5, 3.8],
+      talon: [15, 5, 23, 110, 110, 12, 21, 8, 7.0],
+      sweep: [12, 4, 19, 150, 28, 7, 19, 5, 4.2],
+      dive: [7, 99, 9, 112, 48, 9, 16, 5, 4.2],
+    }),
   },
-  batu: {
-    id: 'batu',
-    name: 'BATU',
-    title: 'Stone Guardian',
-    color: '#2fa8a0',
-    dark: '#14524d',
-    accent: '#9be8d8',
-    skin: '#7fc9bf',
-    walk: 2.7,
-    jumpV: -14.5,
-    // Slow, heavy, longer reach: wins by holding space and punishing.
-    moves: {
-      jab:   { startup: 6,  active: 3, recovery: 8,  range: 88,  height: 36, dmg: 5,  hitstun: 11, hitstop: 3, knock: 2.6 },
-      kick:  { startup: 11, active: 4, recovery: 15, range: 128, height: 42, dmg: 9,  hitstun: 15, hitstop: 5, knock: 4.2 },
-      heavy: { startup: 16, active: 5, recovery: 24, range: 104, height: 96, dmg: 14, hitstun: 21, hitstop: 8, knock: 8.0 },
-      sweep: { startup: 13, active: 4, recovery: 21, range: 146, height: 28, dmg: 7,  hitstun: 18, hitstop: 5, knock: 4.5 },
-      airkick: { startup: 7, active: 99, recovery: 10, range: 104, height: 46, dmg: 9, hitstun: 15, hitstop: 5, knock: 4.5 },
-    },
+  gora: {
+    id: 'gora', name: 'GORA', title: 'Ember Boar',
+    color: '#d95f2b', dark: '#7a2f14', accent: '#ffc46b', skin: '#e07a45',
+    walk: 2.6, jumpV: -14,
+    // Short, wide, slow, heavy: wins by walking through hits and
+    // answering with one crushing blow.
+    moves: moveSet({
+      jab: [7, 3, 9, 78, 44, 6, 12, 4, 3.0],
+      charge: [12, 5, 16, 118, 52, 10, 16, 6, 5.5],
+      slam: [18, 5, 26, 100, 104, 15, 22, 9, 9.0],
+      rake: [14, 4, 22, 130, 30, 8, 19, 5, 4.8],
+      slamAir: [8, 99, 11, 100, 50, 10, 16, 6, 5.0],
+    }),
   },
 };
 
-// How a fighter stands, drawn from these numbers in render.js.
+// Logical body sizes, the boxes the rules use. What the eye sees is
+// bigger: VISUAL_SCALE below stretches each fighter for the screen.
 export const BODY = {
-  width: 64,   // hurtbox width while standing
-  height: 168, // hurtbox height while standing
-  crouchHeight: 112,
+  kala: { width: 72, height: 200, crouchHeight: 132 },
+  gora: { width: 96, height: 176, crouchHeight: 118 },
 };
+export const VISUAL_SCALE = { kala: 1.9, gora: 1.85 };

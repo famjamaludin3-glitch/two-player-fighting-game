@@ -1,32 +1,23 @@
 // One fighter: its body, its state machine and the moves it can do.
 // States: idle, walk, jump, crouch, block, attack, hitstun, ko.
-// An attack runs startup -> active -> recovery; the hitbox only exists
-// during active frames, and a swing can land once.
+// A swing runs windup -> active -> recover; the hitbox only exists
+// during the active frames, and one swing can land a single time.
 import { ARENA, BODY, CHARACTERS, FLOOR_Y, GRAVITY } from './config.js';
 
 export function makeFighter(charId, x, facing) {
   const def = CHARACTERS[charId];
+  const size = BODY[charId];
   return {
-    charId,
-    def,
-    x,
-    y: FLOOR_Y,
-    vx: 0,
-    vy: 0,
+    charId, def, x, y: FLOOR_Y, vx: 0, vy: 0,
     facing, // 1 faces right, -1 faces left
-    hp: 100,
-    roundsWon: 0,
-    state: 'idle',
-    stateFrame: 0,
-    move: null,      // active move name or null
-    moveFrame: 0,    // frames since the move started
-    hasHit: false,   // this swing already landed
-    crouching: false,
-    blocking: false,
-    airborne: false,
-    ko: false,
-    width: BODY.width,
-    height: BODY.height,
+    hp: 100, roundsWon: 0,
+    state: 'idle', age: 0,
+    move: null, // the move in progress, or null
+    moveAge: 0, // frames since the move began
+    landed: false, // this swing already connected
+    ducking: false, guarding: false, airborne: false, ko: false,
+    width: size.width, height: size.height, crouchHeight: size.crouchHeight,
+    stunLeft: 0,
   };
 }
 
@@ -35,126 +26,127 @@ export function fighterFront(f) {
 }
 
 export function hurtbox(f) {
-  const height = f.crouching || f.state === 'crouch' ? BODY.crouchHeight : BODY.height;
-  return { x: f.x - f.width / 2, y: f.y - height, w: f.width, h: height };
+  const tall = f.ducking || f.state === 'crouch' ? f.crouchHeight : f.height;
+  return { x: f.x - f.width / 2, y: f.y - tall, w: f.width, h: tall };
 }
 
-// The attack's hitbox this frame, or null when the move is not active.
+// The swing's hitbox on this frame, or null while the move is not live.
 export function attackBox(f) {
   if (f.state !== 'attack' || !f.move) return null;
   const m = f.def.moves[f.move];
-  const activeStart = m.startup;
-  const activeEnd = m.startup + m.active;
-  if (f.moveFrame < activeStart || f.moveFrame >= activeEnd) return null;
+  if (f.moveAge < m.windup || f.moveAge >= m.windup + m.active) return null;
   const front = fighterFront(f);
-  const reach = m.range;
-  const top = f.y - m.height - (f.move === 'heavy' ? 30 : 0);
+  const big = f.move === 'talon' || f.move === 'slam';
+  const top = f.y - m.height - (big ? 30 : 0);
   return {
-    x: f.facing === 1 ? front : front - reach,
+    x: f.facing === 1 ? front : front - m.reach,
     y: top,
-    w: reach,
-    h: m.height + (f.move === 'heavy' ? 30 : 0),
+    w: m.reach,
+    h: m.height + (big ? 30 : 0),
   };
 }
 
-function startMove(f, name) {
+function beginMove(f, name) {
   f.state = 'attack';
-  f.stateFrame = 0;
+  f.age = 0;
   f.move = name;
-  f.moveFrame = 0;
-  f.hasHit = false;
+  f.moveAge = 0;
+  f.landed = false;
   f.vx = 0;
 }
 
-function boxesOverlap(a, b) {
+function overlap(a, b) {
   return a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 }
 
-export { boxesOverlap };
+export { overlap as boxesOverlap };
 
-// One fixed step of one fighter. `foe` is the other fighter (for facing
-// and push-apart). Returns events the match layer consumes.
+// One fixed step of one fighter, against `foe` for facing and for the
+// push-apart. Drops events the match layer consumes.
 export function stepFighter(f, foe, pad, events) {
-  f.stateFrame += 1;
+  f.age += 1;
   if (f.ko) return;
 
-  // Face the opponent while standing on the ground and not mid-move.
+  // Turn to face the foe while grounded and free to act.
   if (!f.airborne && f.state !== 'attack' && f.state !== 'hitstun') {
     f.facing = foe.x >= f.x ? 1 : -1;
   }
 
+  // Staggering: drift with the knockback, then recover.
   if (f.state === 'hitstun') {
-    // Recoil drift, then back to idle.
     f.x += f.vx;
     f.vx *= 0.8;
-    if (f.stateFrame >= f.hitstunFrames) {
+    if (f.age >= f.stunLeft) {
       f.state = 'idle';
-      f.stateFrame = 0;
+      f.age = 0;
       f.vx = 0;
     }
     return;
   }
 
+  // Mid-swing: count the move forward, then release the fighter.
   if (f.state === 'attack') {
-    f.moveFrame += 1;
+    f.moveAge += 1;
     const m = f.def.moves[f.move];
-    // A jump kick keeps its forward drift while airborne.
     if (f.airborne) f.x += f.vx;
-    if (f.moveFrame >= m.startup + m.active + m.recovery) {
+    if (f.moveAge >= m.windup + m.active + m.recover) {
       f.state = f.airborne ? 'jump' : 'idle';
-      f.stateFrame = 0;
+      f.age = 0;
       f.move = null;
     }
     return;
   }
 
-  const toward = f.facing; // +1 means the foe is to the right
-  const awayHeld = pad.left && toward === 1 || pad.right && toward === -1;
-  const towardHeld = pad.right && toward === 1 || pad.left && toward === -1;
-  f.blocking = !f.airborne && (awayHeld || pad.block) && f.state !== 'jump';
-  f.crouching = !f.airborne && pad.block && !awayHeld && f.state !== 'jump';
+  const dir = f.facing; // +1 when the foe stands to the right
+  const retreating = (pad.left && dir === 1) || (pad.right && dir === -1);
+  const advancing = (pad.right && dir === 1) || (pad.left && dir === -1);
+  f.guarding = !f.airborne && (retreating || pad.block) && f.state !== 'jump';
+  f.ducking = !f.airborne && pad.block && !retreating && f.state !== 'jump';
 
-  // Attacks (grounded).
+  // Start a swing. A kick from a crouch comes out low as a sweep.
   if (!f.airborne) {
-    if (pad.jabPressed) { startMove(f, 'jab'); return; }
-    if (pad.kickPressed) { startMove(f, f.crouching || pad.block ? 'sweep' : 'kick'); return; }
-    if (pad.heavyPressed) { startMove(f, 'heavy'); return; }
+    if (pad.jabPressed) { beginMove(f, 'jab'); return; }
+    if (pad.kickPressed) {
+      const low = f.ducking || pad.block;
+      beginMove(f, low ? (f.charId === 'kala' ? 'sweep' : 'rake') : (f.charId === 'kala' ? 'slash' : 'charge'));
+      return;
+    }
+    if (pad.heavyPressed) { beginMove(f, f.charId === 'kala' ? 'talon' : 'slam'); return; }
   } else if (pad.kickPressed && !f.move) {
-    startMove(f, 'airkick');
+    beginMove(f, f.charId === 'kala' ? 'dive' : 'slamAir');
     return;
   }
 
-  // Jump.
+  // Leave the ground.
   if (pad.jumpPressed && !f.airborne) {
     f.airborne = true;
     f.vy = f.def.jumpV;
     f.state = 'jump';
-    f.stateFrame = 0;
+    f.age = 0;
     events.push({ type: 'jump', f });
   }
 
-  // Walk: toward the foe at full speed, away at half speed.
+  // On the ground: walk toward the foe at full speed, away at half.
   if (!f.airborne) {
-    if (towardHeld && !f.blocking) {
-      f.x += f.def.walk * toward;
+    if (advancing && !f.guarding) {
+      f.x += f.def.walk * dir;
       f.state = 'walk';
-    } else if (awayHeld && !f.blocking) {
-      f.x -= f.def.walk * 0.55 * toward;
+    } else if (retreating && !f.guarding) {
+      f.x -= f.def.walk * 0.55 * dir;
       f.state = 'walk';
-    } else if (f.blocking) {
+    } else if (f.guarding) {
       f.state = 'block';
-    } else if (f.crouching) {
+    } else if (f.ducking) {
       f.state = 'crouch';
     } else {
       f.state = 'idle';
     }
   } else {
-    // Air drift.
     if (pad.right) f.x += f.def.walk * 0.5;
     if (pad.left) f.x -= f.def.walk * 0.5;
   }
 
-  // Gravity and landing.
+  // Gravity, and the landing.
   if (f.airborne) {
     f.vy += GRAVITY;
     f.y += f.vy;
@@ -163,45 +155,45 @@ export function stepFighter(f, foe, pad, events) {
       f.vy = 0;
       f.airborne = false;
       f.state = 'idle';
-      f.stateFrame = 0;
-      if (f.move === 'airkick') f.move = null;
+      f.age = 0;
+      if (f.move === 'dive' || f.move === 'slamAir') f.move = null;
       events.push({ type: 'land', f });
     }
   }
 
-  // Stay inside the arena and out of the foe's body.
+  // Stay in the arena and out of the foe's body.
   f.x = Math.max(ARENA.left, Math.min(ARENA.right, f.x));
   const gap = (f.width + foe.width) / 2 - 4;
   if (!f.airborne && !foe.airborne && Math.abs(f.x - foe.x) < gap) {
-    const push = (gap - Math.abs(f.x - foe.x)) / 2;
-    if (f.x < foe.x) f.x -= push;
-    else f.x += push;
+    const shove = (gap - Math.abs(f.x - foe.x)) / 2;
+    if (f.x < foe.x) f.x -= shove;
+    else f.x += shove;
   }
 }
 
-// Apply a landed hit to the victim. Returns 'block' or 'hit'.
+// Settle a landed swing on the victim. Returns 'block' or 'hit'.
 export function applyHit(attacker, victim, events) {
   const m = attacker.def.moves[attacker.move];
-  const blocked = victim.blocking && !victim.airborne && victim.facing === -attacker.facing;
-  if (blocked) {
-    victim.hp = Math.max(1, victim.hp - 1); // chip damage only
+  const guard = victim.guarding && !victim.airborne && victim.facing === -attacker.facing;
+  if (guard) {
+    victim.hp = Math.max(1, victim.hp - 1); // a blocked hit only chips
     victim.x += attacker.facing * 4;
     events.push({ type: 'block', at: attackBox(attacker), by: attacker });
     return 'block';
   }
   victim.hp = Math.max(0, victim.hp - m.dmg);
   victim.state = 'hitstun';
-  victim.stateFrame = 0;
-  victim.hitstunFrames = m.hitstun;
+  victim.age = 0;
+  victim.stunLeft = m.stun;
   victim.move = null;
-  victim.vx = attacker.facing * m.knock;
-  victim.blocking = false;
-  victim.crouching = false;
+  victim.vx = attacker.facing * m.push;
+  victim.guarding = false;
+  victim.ducking = false;
   events.push({ type: 'hit', at: attackBox(attacker), by: attacker, move: attacker.move });
   if (victim.hp <= 0) {
     victim.ko = true;
     victim.state = 'ko';
-    victim.stateFrame = 0;
+    victim.age = 0;
     events.push({ type: 'ko', f: victim });
   }
   return 'hit';

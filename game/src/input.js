@@ -1,77 +1,75 @@
-// Keyboard input for two players on one keyboard, plus edge detection
-// (pressedThisFrame) so an attack fires exactly once per key press.
-// P1: A/D move, W jump, S block, F jab, G kick, H heavy.
-// P2: arrows move/jump/block, K jab, L kick, ; heavy.
-// Enter/Space starts, R rematches. Clicking the canvas also starts.
-const P1_KEYS = {
-  left: 'KeyA', right: 'KeyD', jump: 'KeyW', block: 'KeyS',
-  jab: 'KeyF', kick: 'KeyG', heavy: 'KeyH',
-};
-const P2_KEYS = {
-  left: 'ArrowLeft', right: 'ArrowRight', jump: 'ArrowUp', block: 'ArrowDown',
-  jab: 'KeyK', kick: 'KeyL', heavy: 'Semicolon',
-};
+// Two players, one keyboard. A pad is a plain object of held flags
+// plus pressed-this-frame flags, so an attack fires exactly once per
+// key press. P1: A/D move, W jump, S block, F jab, G kick, H heavy.
+// P2: arrows move/jump/block, K jab, L kick, ; heavy. Enter or Space
+// starts a match, R rematches, clicking the canvas also starts.
+const ACTIONS = ['left', 'right', 'jump', 'block', 'jab', 'kick', 'heavy'];
+const P1_CODES = ['KeyA', 'KeyD', 'KeyW', 'KeyS', 'KeyF', 'KeyG', 'KeyH'];
+const P2_CODES = ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyK', 'KeyL', 'Semicolon'];
 
-function blankPad() {
-  return { left: false, right: false, jump: false, block: false, jab: false, kick: false, heavy: false };
+function emptyPad() {
+  const pad = {};
+  for (const a of ACTIONS) {
+    pad[a] = false;
+    pad[`${a}Pressed`] = false;
+  }
+  return pad;
 }
 
 export function makeInput() {
   const held = new Set();
-  const pressed = new Set();
-  let startPressed = false;
-  let rematchPressed = false;
+  const tapped = new Set();
+  let startTapped = false;
+  let rematchTapped = false;
 
-  function onKeyDown(event) {
+  function down(event) {
     if (event.repeat) return;
-    if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'Space'].includes(event.code)) event.preventDefault();
+    if (event.code === 'ArrowLeft' || event.code === 'ArrowRight' || event.code === 'ArrowUp' || event.code === 'ArrowDown' || event.code === 'Space') event.preventDefault();
     held.add(event.code);
-    pressed.add(event.code);
-    if (event.code === 'Enter' || event.code === 'Space') startPressed = true;
-    if (event.code === 'KeyR') rematchPressed = true;
+    tapped.add(event.code);
+    if (event.code === 'Enter' || event.code === 'Space') startTapped = true;
+    if (event.code === 'KeyR') rematchTapped = true;
   }
-  function onKeyUp(event) {
+  function up(event) {
     held.delete(event.code);
   }
 
-  function readPad(map) {
-    const pad = blankPad();
-    for (const [action, code] of Object.entries(map)) {
+  function padFrom(codes) {
+    const pad = emptyPad();
+    for (let i = 0; i < ACTIONS.length; i += 1) {
+      const action = ACTIONS[i];
+      const code = codes[i];
       pad[action] = held.has(code);
-      pad[`${action}Pressed`] = pressed.has(code);
+      pad[`${action}Pressed`] = tapped.has(code);
     }
     return pad;
   }
 
   return {
     attach(canvas) {
-      window.addEventListener('keydown', onKeyDown);
-      window.addEventListener('keyup', onKeyUp);
-      canvas.addEventListener('pointerdown', () => { startPressed = true; });
+      window.addEventListener('keydown', down);
+      window.addEventListener('keyup', up);
+      canvas.addEventListener('pointerdown', () => { startTapped = true; });
     },
-    // Read the current state and clear the edge flags for the next frame.
+    // Read the current state, then clear the edge flags for next frame.
     read() {
-      const state = {
-        p1: readPad(P1_KEYS),
-        p2: readPad(P2_KEYS),
-        start: startPressed,
-        rematch: rematchPressed,
-      };
-      pressed.clear();
-      startPressed = false;
-      rematchPressed = false;
+      const state = { p1: padFrom(P1_CODES), p2: padFrom(P2_CODES), start: startTapped, rematch: rematchTapped };
+      tapped.clear();
+      startTapped = false;
+      rematchTapped = false;
       return state;
     },
-    // For scripted screenshot scenes: build an input state from plain flags.
+    // Scripted scenes build a pad from plain flags instead of keys.
     script(p1 = {}, p2 = {}) {
-      const pad = (flags) => ({
-        left: !!flags.left, right: !!flags.right, jump: !!flags.jump, block: !!flags.block,
-        jab: !!flags.jab, kick: !!flags.kick, heavy: !!flags.heavy,
-        leftPressed: !!flags.left, rightPressed: !!flags.right,
-        jumpPressed: !!flags.jump, blockPressed: !!flags.block,
-        jabPressed: !!flags.jab, kickPressed: !!flags.kick, heavyPressed: !!flags.heavy,
-      });
-      return { p1: pad(p1), p2: pad(p2), start: false, rematch: false };
+      const build = (flags) => {
+        const pad = emptyPad();
+        for (const a of ACTIONS) {
+          pad[a] = !!flags[a];
+          pad[`${a}Pressed`] = !!flags[a];
+        }
+        return pad;
+      };
+      return { p1: build(p1), p2: build(p2), start: false, rematch: false };
     },
   };
 }

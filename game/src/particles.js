@@ -1,87 +1,81 @@
-// Hit sparks, block sparks and landing dust. Particles are cosmetic:
-// they never change the fight, only how it reads.
+// Sparks, dust and the burst when a hit lands. Each mote has a
+// position, a velocity, a life, a size and a colour; gravity pulls
+// the dust down and the sparks fade fast.
+import { makeRandom } from './random.js';
+
 export function makeParticles(rng) {
-  const list = [];
+  const motes = [];
   return {
-    burst(x, y, color, count) {
-      for (let i = 0; i < count; i += 1) {
-        const angle = rng.range(0, Math.PI * 2);
-        const speed = rng.range(2, 8);
-        list.push({
-          kind: 'spark', x, y,
-          vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed - 1,
-          life: 0, max: rng.range(10, 18), color,
-          size: rng.range(3.5, 7.5),
+    count: () => motes.length,
+    clear() { motes.length = 0; },
+    burst(x, y, color, n) {
+      for (let i = 0; i < n; i += 1) {
+        const angle = rng.next() * Math.PI * 2;
+        const speed = 2 + rng.next() * 5;
+        motes.push({
+          x, y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 1,
+          life: 14 + rng.next() * 10,
+          age: 0,
+          size: 2 + rng.next() * 4,
+          color,
+          spark: true,
         });
       }
-      // One bright core flash at the impact point.
-      list.push({ kind: 'flash', x, y, life: 0, max: 7, color: '#ffffff', size: 46 });
     },
     dust(x, y) {
       for (let i = 0; i < 6; i += 1) {
-        list.push({
-          kind: 'dust', x: x + rng.range(-24, 24), y: y - rng.range(0, 6),
-          vx: rng.range(-1.2, 1.2), vy: rng.range(-1.4, -0.3),
-          life: 0, max: rng.range(14, 26), color: '#cbb89a', size: rng.range(4, 9),
+        motes.push({
+          x: x - 20 + rng.next() * 40, y: y - 2,
+          vx: (rng.next() - 0.5) * 2,
+          vy: -0.5 - rng.next(),
+          life: 18 + rng.next() * 10,
+          age: 0,
+          size: 3 + rng.next() * 4,
+          color: '#d8c9a8',
+          spark: false,
         });
       }
     },
     step() {
-      for (let i = list.length - 1; i >= 0; i -= 1) {
-        const p = list[i];
-        p.life += 1;
-        p.x += p.vx;
-        p.y += p.vy;
-        if (p.kind === 'spark') p.vy += 0.25;
-        if (p.kind === 'dust') { p.vx *= 0.96; p.vy *= 0.96; p.size += 0.4; }
-        if (p.life >= p.max) list.splice(i, 1);
+      for (let i = motes.length - 1; i >= 0; i -= 1) {
+        const m = motes[i];
+        m.x += m.vx;
+        m.y += m.vy;
+        if (m.spark) m.vy += 0.12;
+        else m.vy += 0.06;
+        m.age += 1;
+        if (m.age >= m.life) motes.splice(i, 1);
       }
-    },
-    clear() {
-      list.length = 0;
     },
     draw(ctx) {
-      for (const p of list) {
-        const t = 1 - p.life / p.max;
-        if (p.kind === 'flash') {
-          ctx.save();
-          ctx.globalAlpha = t;
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = 3.5;
-          const r = p.size * (1 - t * 0.5);
-          // Starburst: radiating spikes from the impact point.
+      for (const m of motes) {
+        const left = 1 - m.age / m.life;
+        ctx.globalAlpha = left;
+        if (m.spark) {
+          ctx.strokeStyle = m.color;
+          ctx.lineWidth = 2.5;
           ctx.beginPath();
-          for (let i = 0; i < 8; i += 1) {
-            const a = (i / 8) * Math.PI * 2 + 0.4;
-            ctx.moveTo(p.x + Math.cos(a) * r * 0.25, p.y + Math.sin(a) * r * 0.25);
-            ctx.lineTo(p.x + Math.cos(a) * r, p.y + Math.sin(a) * r);
-          }
+          ctx.moveTo(m.x - m.vx * 2.2, m.y - m.vy * 2.2);
+          ctx.lineTo(m.x, m.y);
           ctx.stroke();
-          ctx.fillStyle = p.color;
+          ctx.fillStyle = '#ffffff';
           ctx.beginPath();
-          ctx.arc(p.x, p.y, r * 0.3, 0, Math.PI * 2);
+          ctx.arc(m.x, m.y, m.size * 0.45, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
-        } else if (p.kind === 'spark') {
-          ctx.save();
-          ctx.globalAlpha = t;
-          ctx.strokeStyle = p.color;
-          ctx.lineWidth = p.size * 0.6;
-          ctx.beginPath();
-          ctx.moveTo(p.x, p.y);
-          ctx.lineTo(p.x - p.vx * 1.6, p.y - p.vy * 1.6);
-          ctx.stroke();
-          ctx.restore();
         } else {
-          ctx.save();
-          ctx.globalAlpha = t * 0.55;
-          ctx.fillStyle = p.color;
+          ctx.fillStyle = m.color;
           ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx.arc(m.x, m.y, m.size, 0, Math.PI * 2);
           ctx.fill();
-          ctx.restore();
         }
       }
+      ctx.globalAlpha = 1;
     },
   };
+}
+
+export function makeRandomSeed() {
+  return makeRandom((Date.now() % 2147483647) || 1);
 }

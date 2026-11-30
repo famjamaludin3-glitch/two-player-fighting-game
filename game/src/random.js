@@ -1,20 +1,17 @@
-// A tiny seeded RNG (mulberry32) so screenshot scenes and dust puffs are
-// identical on every run with the same seed.
-export function makeRandom(seed) {
-  let a = seed >>> 0;
+// A small seeded generator, so a screenshot scene plays exactly the
+// same way every time it runs. xorshift32: three shifts, no tables.
+export function makeRandom(seed = 1) {
+  let s = (seed >>> 0) || 1;
+  const step = () => {
+    s ^= (s << 13) >>> 0;
+    s ^= s >>> 17;
+    s ^= (s << 5) >>> 0;
+    s >>>= 0;
+    return s / 4294967296;
+  };
   return {
-    next() {
-      a |= 0;
-      a = (a + 0x6d2b79f5) | 0;
-      let t = Math.imul(a ^ (a >>> 15), 1 | a);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    },
-    range(min, max) {
-      return min + this.next() * (max - min);
-    },
-    pick(list) {
-      return list[Math.floor(this.next() * list.length)];
-    },
+    next: step,
+    range(lo, hi) { return lo + step() * (hi - lo); },
+    pick(list) { return list[Math.floor(step() * list.length)]; },
   };
 }
